@@ -1,0 +1,65 @@
+name: mt7902-fydeos
+on: workflow_dispatch
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    env:
+      KCOMMIT: b4e10020ba49ded48a0e34144c5eb2fbc813cc2b
+      MT76COMMIT: 49da8adc9dcf12f03d45daddc3babea15bf08bcc
+      SUFFIX: -01180-gb4e10020ba49-dirty
+      RELEASE: 6.12.54-01180-gb4e10020ba49-dirty
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Herramientas
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y flex bison bc libelf-dev libssl-dev dwarves
+          wget -q https://apt.llvm.org/llvm.sh
+          sudo bash llvm.sh 21
+
+      - name: Kernel de ChromiumOS
+        run: |
+          git init -q ../kernel && cd ../kernel
+          git fetch -q --depth 1 https://chromium.googlesource.com/chromiumos/third_party/kernel "$KCOMMIT"
+          git checkout -q FETCH_HEAD
+          cp "$GITHUB_WORKSPACE/config-fydeos.txt" .config
+          ./scripts/config -d LOCALVERSION_AUTO --set-str LOCALVERSION "" -d WERROR
+          make LLVM=-21 LOCALVERSION="$SUFFIX" olddefconfig
+          make LLVM=-21 LOCALVERSION="$SUFFIX" -j"$(nproc)" modules_prepare
+          test "$(make -s LLVM=-21 LOCALVERSION="$SUFFIX" kernelrelease)" = "$RELEASE"
+
+      - name: Driver
+        run: |
+          git clone -q https://github.com/morrownr/mt76 ../mt76
+          cd ../mt76 && git checkout -q "$MT76COMMIT"
+          sed -i 's/-Werror //' Makefile
+          make -C ../kernel M="$PWD" LLVM=-21 LOCALVERSION="$SUFFIX" KBUILD_MODPOST_WARN=1 -j"$(nproc)" modules
+          mkdir -p "$GITHUB_WORKSPACE/out/mediatek"
+          cp mt76_git.ko mt76_connac_lib_git.ko mt792x_lib_git.ko \
+             mt7921/mt7921_common_git.ko mt7921/mt7921e_git.ko "$GITHUB_WORKSPACE/out/"
+          cp firmware/*MT7902*.bin "$GITHUB_WORKSPACE/out/mediatek/"
+          cat > "$GITHUB_WORKSPACE/out/probar.sh" <<'SCRIPT'
+          # Prueba temporal: un reinicio deshace todo.
+          set -e
+          cd "$(dirname "$0")"
+          D=/usr/local/mt7902
+          mkdir -p $D/mediatek
+          cp *.ko $D/
+          cp mediatek/*.bin $D/mediatek/
+          echo -n $D > /sys/module/firmware_class/parameters/path
+          modprobe mac80211
+          for m in mt76_git mt76_connac_lib_git mt792x_lib_git mt7921_common_git mt7921e_git; do
+            insmod $D/$m.ko
+          done
+          sleep 5
+          dmesg | grep -iE "mt76|mt79" | tail -30
+          ip link
+          SCRIPT
+          modinfo "$GITHUB_WORKSPACE/out/mt7921e_git.ko" | grep -E "vermagic|7902"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mt7902-fydeos
+          path: out/
