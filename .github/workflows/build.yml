@@ -6,7 +6,7 @@ jobs:
     runs-on: ubuntu-24.04
     env:
       KCOMMIT: b4e10020ba49ded48a0e34144c5eb2fbc813cc2b
-      MT76COMMIT: 49da8adc9dcf12f03d45daddc3babea15bf08bcc
+      MT76COMMIT: 6bcbbb27c027cc8e4c1f5f567631ced242ab22ed
       SUFFIX: -01180-gb4e10020ba49-dirty
       RELEASE: 6.12.54-01180-gb4e10020ba49-dirty
     steps:
